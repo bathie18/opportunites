@@ -7,5 +7,9 @@ window.OPP_CONFIG = {
   supabaseUrl: '',
   supabaseAnonKey: '',
   // Fichier alimenté chaque lundi par la veille automatique
-  dataUrl: 'data/opportunites.json'
+  dataUrl: 'data/opportunites.json',
+  // Bouton « Lancer la veille » : nom de la fonction Supabase qui relaie l'appel (voir supabase/functions/lancer-veille)
+  veilleFunction: 'lancer-veille',
+  // Sans Supabase, le bouton ouvre la liste de tes tâches dans Claude (bouton « Run now »)
+  tacheUrl: 'https://claude.ai/code/routines'
 };

@@ -92,3 +92,15 @@ Chaque lundi, la veille automatique met à jour `data/opportunites.json` dans ce
 ```
 
 L'`id` ne doit jamais changer pour une même offre : c'est lui qui relie l'offre à ton suivi et à tes dossiers.
+
+## Bouton « Lancer la veille »
+
+Le bouton en haut de la page relance la veille sans attendre lundi.
+
+- **Sans Supabase** : il ouvre la liste de tes tâches dans Claude (claude.ai/code/routines) ; clique sur *Run now* sur la tâche « Veille hebdo opportunités EGC ».
+- **Avec Supabase** : il lance la veille directement depuis la page, via la fonction `supabase/functions/lancer-veille`, qui garde le jeton secret côté serveur.
+  1. Sur claude.ai/code/routines, ouvre la tâche, *Add another trigger* › **API** › *Generate token*. Note l'identifiant (`trig_…`) et le jeton (`sk-ant-oat01-…`). Ne les mets jamais dans ce dépôt.
+  2. Dans Supabase › *Edge Functions*, crée la fonction `lancer-veille` et colle le contenu de `supabase/functions/lancer-veille/index.ts`.
+  3. Dans les *Secrets* de la fonction, ajoute `ROUTINE_ID`, `ROUTINE_TOKEN` et `ALLOWED_EMAIL` (ton e-mail de connexion).
+
+Après un lancement, la page vérifie toutes les 2 minutes si la veille a publié et se recharge toute seule. Chaque passage compte dans le quota quotidien de tâches de l'abonnement Claude ; une même tâche est limitée à 30 lancements par heure.

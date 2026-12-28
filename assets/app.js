@@ -7,7 +7,7 @@
 (() => {
 'use strict';
 
-const CFG = Object.assign({ supabaseUrl: '', supabaseAnonKey: '', dataUrl: 'data/opportunites.json' }, window.OPP_CONFIG || {});
+const CFG = Object.assign({ supabaseUrl: '', supabaseAnonKey: '', dataUrl: 'data/opportunites.json', veilleFunction: 'lancer-veille', tacheUrl: 'https://claude.ai/code/routines' }, window.OPP_CONFIG || {});
 const USE_SUPABASE = !!(CFG.supabaseUrl && CFG.supabaseAnonKey && window.supabase);
 
 /* ───────── Référentiels ───────── */
@@ -579,6 +579,58 @@ function exportCSV() {
   a.download = `opportunites-egc-${isoDay(new Date())}.csv`; a.click();
 }
 
+/* ───────── Lancer la veille à la demande ───────── */
+function modal(title, html, actions) {
+  $('#modal-root').innerHTML = `<div class="modal" id="modal"><div class="box" style="width:min(560px,100%)">
+    <header><h3>${title}</h3><span class="spacer"></span><button class="btn icon ghost" id="m-x">✕</button></header>
+    <div class="content">${html}</div><footer>${actions}</footer></div></div>`;
+  const close = () => $('#modal-root').innerHTML = '';
+  $('#m-x').onclick = close; $('#modal').onclick = e => { if (e.target.id === 'modal') close(); };
+  return close;
+}
+async function lancerVeille() {
+  if (!USE_SUPABASE) {
+    const close = modal('Lancer la veille', `<p style="text-align:justify;margin-top:0">La veille sera lancée depuis Claude. Ouvre la tâche <b>« Veille hebdo opportunités EGC »</b> puis clique sur <b>Run now</b> (« Exécuter maintenant »).</p>
+      <p class="muted small" style="text-align:justify">Le passage dure en général 15 à 30 minutes. La page se met ensuite à jour toute seule. Une fois Supabase branché, ce bouton lancera la veille directement d'ici.</p>`,
+      `<button class="btn" id="m-c">Fermer</button><a class="btn primary" href="${esc(CFG.tacheUrl)}" target="_blank" rel="noopener" id="m-go">Ouvrir la tâche dans Claude ↗</a>`);
+    $('#m-c').onclick = close; $('#m-go').onclick = () => { close(); attendreMiseAJour(); };
+    return;
+  }
+  const close = modal('Lancer la veille maintenant ?', `<p style="text-align:justify;margin-top:0">La veille va chercher les nouvelles opportunités, puis mettre la page à jour. Comptez 15 à 30 minutes ; vous pouvez fermer la page en attendant.</p>
+    <label class="field">Précision pour ce passage (facultatif)<input class="input" id="m-note" placeholder="Ex. : insister sur les formations QGIS en Côte-d'Or"></label>
+    <p class="muted small">Chaque passage compte dans le quota quotidien de tâches de ton abonnement Claude.</p>`,
+    `<button class="btn" id="m-c">Annuler</button><button class="btn primary" id="m-go">Lancer</button>`);
+  $('#m-c').onclick = close;
+  $('#m-go').onclick = async () => {
+    $('#m-go').disabled = true; $('#m-go').textContent = 'Lancement…';
+    try {
+      const { data, error } = await store.sb.functions.invoke(CFG.veilleFunction, { body: { note: $('#m-note').value.trim() } });
+      if (error) { let m = error.message; try { m = (await error.context.json()).error || m; } catch {} throw new Error(m); }
+      close(); toast('Veille lancée ✓'); attendreMiseAJour(data && data.session_url);
+    } catch (e) { $('#m-go').disabled = false; $('#m-go').textContent = 'Lancer'; toast('Échec : ' + (e.message || e)); }
+  };
+}
+// Surveille le fichier de données et recharge la page quand la veille a publié
+function attendreMiseAJour(sessionUrl) {
+  const avant = S.updated + '|' + S.veille.length + '|' + (S.synthese && S.synthese.resume || '');
+  const btn = $('#btn-veille'); btn.disabled = true; btn.querySelector('.lbl').textContent = 'Veille en cours…';
+  if (sessionUrl) btn.title = 'Suivre le passage : ' + sessionUrl;
+  let n = 0;
+  clearInterval(attendreMiseAJour.t);
+  attendreMiseAJour.t = setInterval(async () => {
+    n++;
+    try {
+      const j = await (await fetch(CFG.dataUrl + '?t=' + Date.now(), { cache: 'no-store' })).json();
+      const apres = (j.mis_a_jour_le || '') + '|' + (j.opportunites || []).length + '|' + (j.synthese && j.synthese.resume || '');
+      if (apres !== avant) {
+        clearInterval(attendreMiseAJour.t); await loadVeille(); buildFilterOptions(); render();
+        btn.disabled = false; btn.querySelector('.lbl').textContent = 'Lancer la veille'; toast('Nouvelles opportunités chargées ✓');
+      }
+    } catch {}
+    if (n >= 30) { clearInterval(attendreMiseAJour.t); btn.disabled = false; btn.querySelector('.lbl').textContent = 'Lancer la veille'; }
+  }, 120000);
+}
+
 /* ───────── Filtres & navigation ───────── */
 function buildFilterOptions() {
   const pays = [...new Set(all().map(o => o.pays).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
@@ -607,6 +659,7 @@ function bindUI() {
   [['#f-pert', 'pert'], ['#f-type', 'type'], ['#f-pays', 'pays'], ['#f-statut', 'statut']].forEach(([sel, k]) => $(sel).onchange = e => { S.f[k] = e.target.value; render(); });
   $('#f-open').onchange = e => { S.f.open = e.target.checked; render(); };
   $('#btn-add').onclick = () => openForm();
+  $('#btn-veille').onclick = lancerVeille;
   $('#btn-export').onclick = exportCSV;
   $('#btn-theme').onclick = () => {
     const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
