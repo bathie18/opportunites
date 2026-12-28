@@ -303,3 +303,5 @@ textarea.input { min-height: 90px; resize: vertical; line-height: 1.5; }
 }
 
 .panel.synth { margin: 8px 0 4px; border-left: 4px solid var(--accent); }
+.login .box textarea { word-break: break-all; }
+#coffre .box { width: min(460px, 100%); }

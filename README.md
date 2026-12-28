@@ -1,6 +1,6 @@
 # Opportunités · Expert Géomatique Conseils (EGC)
 
-Page de suivi des opportunités d'EGC (marchés publics, consultances, formations, AMI), en priorité en Bourgogne-Franche-Comté et en France, détectées par la veille hebdomadaire, avec suivi de positionnement et dossiers de réponse. Les offres destinées au CEGIT (cabinet) n'y figurent pas.
+Page **privée** de suivi des opportunités d'EGC (marchés publics, consultances, formations, AMI), en priorité en Bourgogne-Franche-Comté et en France, détectées par la veille hebdomadaire, avec suivi de positionnement et dossiers de réponse. Les offres destinées au CEGIT (cabinet) n'y figurent pas.
 
 Adresse cible : **https://opportunites.expert-geomatique.fr**
 
@@ -25,12 +25,15 @@ Autres fonctions : ajout manuel d'une opportunité (contact direct, marché hors
 index.html              la page
 config.js               connexion Supabase (vide = mode démonstration)
 assets/app.js, app.css  application et styles (charte expert-geomatique.fr)
-data/opportunites.json  données de la veille (mises à jour chaque lundi)
+data/cle.json           clé publique + clé privée chiffrée par ta phrase secrète
+data/manifest.json      liste des lots chiffrés (sans contenu lisible)
+data/lots/*.json        offres de la veille, chiffrées
+scripts/ajouter_lot.py  chiffrement d'un lot par la veille
 supabase/schema.sql     base de données, sécurité et stockage des dossiers
 CNAME                   sous-domaine pour GitHub Pages
 ```
 
-Les **offres** viennent de `data/opportunites.json` (veille). **Ton suivi** (statuts, notes, montants, fichiers) est stocké à part, dans Supabase : la veille ne l'écrase jamais.
+Les **offres** viennent des lots chiffrés de la veille. **Ton suivi** (statuts, notes, montants, fichiers) est stocké à part, dans Supabase : la veille ne l'écrase jamais.
 
 ## Mise en ligne, étape par étape
 
@@ -68,14 +71,36 @@ Ouvre https://opportunites.expert-geomatique.fr, connecte-toi, change le statut 
 
 Tant que `config.js` est vide, la page fonctionne sans compte : le suivi et les fichiers sont gardés dans le navigateur (localStorage et IndexedDB). C'est pratique pour tester en local (`python -m http.server` dans ce dossier, puis http://localhost:8000), mais ce n'est **pas** sauvegardé ailleurs.
 
+## Confidentialité : données chiffrées
+
+La page est un site statique public (GitHub Pages gratuit), mais **son contenu est privé** :
+
+- les offres ne sont jamais publiées en clair : la veille les dépose chiffrées dans `data/lots/*.json` ;
+- `data/cle.json` contient la clé publique (pour chiffrer) et la clé privée **chiffrée par la phrase secrète de Bathie** (PBKDF2-SHA256, 600 000 itérations, AES-256-GCM) ;
+- chaque lot est chiffré en AES-256-GCM avec une clé aléatoire, elle-même chiffrée en RSA-OAEP 3072 / SHA-256 ;
+- la phrase secrète ne quitte jamais le navigateur ; sans elle, personne (ni GitHub, ni la veille, ni Claude) ne peut lire les offres ;
+- `data/manifest.json` ne contient que la liste des lots et des empreintes non réversibles (dédoublonnage) ;
+- `robots.txt` interdit l'indexation par les moteurs de recherche.
+
+Première visite : la page propose de créer la clé. Le bloc obtenu (sans danger à transmettre) est déposé dans `data/cle.json`. Ensuite, la page demande la phrase secrète à chaque ouverture, sauf si « Se souvenir sur cet appareil » est coché (clé gardée, non exportable, dans le navigateur). Le cadenas en haut à droite oublie la clé.
+
+**Si la phrase secrète est perdue**, les lots existants deviennent illisibles : il faut recréer une clé (supprimer `data/cle.json`) et relancer la veille.
+
 ## Alimentation par la veille
 
-Chaque lundi, la veille automatique met à jour `data/opportunites.json` dans ce dépôt : offres nouvelles et mises à jour, `mis_a_jour_le`, liste `pistes` et objet `synthese` (`date`, `resume`, `a_traiter` : liste d'id, `remarques`), affiché en tête du tableau de bord. La page est le seul livrable de la veille : aucune notification n'est envoyée. Format d'une opportunité :
+Chaque passage écrit un lot en clair **hors du dépôt** (par exemple `/tmp/lot.clair.json`), puis le chiffre :
+
+```bash
+python3 scripts/ajouter_lot.py /tmp/lot.clair.json      # ajoute data/lots/AAAA-MM-JJ-n.json et met à jour data/manifest.json
+python3 scripts/ajouter_lot.py --deja-vu "<lien ou id>"  # « oui » si l'offre a déjà été publiée
+```
+
+Seuls `data/lots/*.json` et `data/manifest.json` sont versionnés. Un lot a la forme `{"date", "opportunites": [...], "pistes": [...], "synthese": {...}}`. La page fusionne les lots dans l'ordre : une offre republiée avec le même `id` remplace l'ancienne version ; `pistes` et `synthese` viennent du dernier lot qui les contient. Format d'une opportunité :
 
 ```json
 {
   "id": "identifiant-stable-unique",
-  "detecte_le": "2026-12-21",
+  "detecte_le": "2026-12-28",
   "titre": "…", "organisation": "…", "bailleur": "…",
   "pays": "France", "code_pays": "FR",
   "region": "Bourgogne-Franche-Comté", "departement": "Côte-d'Or (21)", "ville": "Dijon",
@@ -86,12 +111,11 @@ Chaque lundi, la veille automatique met à jour `data/opportunites.json` dans ce
   "lien": "https://…",
   "pertinence": "haute | moyenne | basse",
   "resume": "…", "points_bloquants": "…",
-  "pieces": ["CV au format du donneur d'ordre", "Lettre de motivation"],
-  "theme": ["Observatoire", "Gouvernance des données"]
+  "pieces": ["…"], "theme": ["…"]
 }
 ```
 
-L'`id` ne doit jamais changer pour une même offre : c'est lui qui relie l'offre à ton suivi et à tes dossiers.
+`synthese` : `{"date", "resume", "a_traiter": ["id", …], "remarques": ["…"]}`, affichée en tête du tableau de bord.
 
 ## Bouton « Lancer la veille »
 

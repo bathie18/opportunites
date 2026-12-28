@@ -1,6 +1,6 @@
 /* =====================================================================
    Opportunités · Expert Géomatique Conseils (EGC)
-   Page autonome : lit data/opportunites.json (alimenté par la veille)
+   Page privée : déchiffre les lots de data/lots/ (alimentés par la veille)
    et enregistre le suivi (statuts, notes, dossiers) soit dans Supabase,
    soit dans le navigateur (mode démonstration).
    ===================================================================== */
@@ -155,6 +155,50 @@ const SupaStore = {
 };
 
 const store = USE_SUPABASE ? SupaStore : LocalStore;
+
+/* ───────── Coffre : chiffrement des offres ─────────
+   Les offres sont publiées chiffrées (data/lots/*.json). La clé privée, elle-même chiffrée par la
+   phrase secrète de Bathie (data/cle.json), ne s'ouvre que dans son navigateur. */
+const Coffre = {
+  ITER: 600000,
+  b64: buf => btoa(String.fromCharCode(...new Uint8Array(buf))),
+  unb64: s => Uint8Array.from(atob(s), c => c.charCodeAt(0)),
+  async lireCle() {
+    try { const r = await fetch('data/cle.json?t=' + Date.now(), { cache: 'no-store' }); return r.ok ? await r.json() : null; } catch { return null; }
+  },
+  async deriver(phrase, sel, iter) {
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(phrase), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: sel, iterations: iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  },
+  async creer(phrase) {
+    const paire = await crypto.subtle.generateKey({ name: 'RSA-OAEP', modulusLength: 3072, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['encrypt', 'decrypt']);
+    const spki = await crypto.subtle.exportKey('spki', paire.publicKey);
+    const pkcs8 = await crypto.subtle.exportKey('pkcs8', paire.privateKey);
+    const sel = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+    const k = await this.deriver(phrase, sel, this.ITER);
+    const privee = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, pkcs8);
+    const fichier = { version: 1, cree_le: isoDay(new Date()), alg: 'RSA-OAEP-3072-SHA256', kdf: 'PBKDF2-SHA256', iter: this.ITER,
+      sel: this.b64(sel), iv: this.b64(iv), publique: this.b64(spki), privee_chiffree: this.b64(privee) };
+    const cle = await crypto.subtle.importKey('pkcs8', pkcs8, { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['decrypt']);
+    return { fichier, cle };
+  },
+  async ouvrir(phrase, f) {
+    const k = await this.deriver(phrase, this.unb64(f.sel), f.iter || this.ITER);
+    const pkcs8 = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: this.unb64(f.iv) }, k, this.unb64(f.privee_chiffree)); // lève une erreur si la phrase est fausse
+    return crypto.subtle.importKey('pkcs8', pkcs8, { name: 'RSA-OAEP', hash: 'SHA-256' }, false, ['decrypt']);
+  },
+  async dechiffrerLot(lot, cle) {
+    const kBrut = await crypto.subtle.decrypt({ name: 'RSA-OAEP' }, cle, this.unb64(lot.cle));
+    const k = await crypto.subtle.importKey('raw', kBrut, 'AES-GCM', false, ['decrypt']);
+    const clair = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: this.unb64(lot.iv) }, k, this.unb64(lot.donnees));
+    return JSON.parse(new TextDecoder().decode(clair));
+  },
+  // Mémorisation facultative sur l'appareil : la clé est rangée dans IndexedDB sous forme non exportable
+  _db() { return new Promise((res, rej) => { const r = indexedDB.open('opp_coffre', 1); r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); },
+  async memoriser(cle) { const db = await this._db(); await new Promise((res, rej) => { const tx = db.transaction('k', 'readwrite'); tx.objectStore('k').put(cle, 'privee'); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); },
+  async souvenir() { try { const db = await this._db(); return await new Promise(res => { const q = db.transaction('k').objectStore('k').get('privee'); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); }); } catch { return null; } },
+  async oublier() { try { const db = await this._db(); await new Promise(res => { const tx = db.transaction('k', 'readwrite'); tx.objectStore('k').delete('privee'); tx.oncomplete = res; tx.onerror = res; }); } catch {} }
+};
 
 /* ───────── État ───────── */
 const S = {
@@ -611,8 +655,8 @@ async function lancerVeille() {
   };
 }
 // Surveille le fichier de données et recharge la page quand la veille a publié
-function attendreMiseAJour(sessionUrl) {
-  const avant = S.updated + '|' + S.veille.length + '|' + (S.synthese && S.synthese.resume || '');
+async function attendreMiseAJour(sessionUrl) {
+  let avant = ''; try { avant = JSON.stringify(((await (await fetch('data/manifest.json?t=' + Date.now(), { cache: 'no-store' })).json()) || {}).lots || []); } catch {}
   const btn = $('#btn-veille'); btn.disabled = true; btn.querySelector('.lbl').textContent = 'Veille en cours…';
   if (sessionUrl) btn.title = 'Suivre le passage : ' + sessionUrl;
   let n = 0;
@@ -620,8 +664,8 @@ function attendreMiseAJour(sessionUrl) {
   attendreMiseAJour.t = setInterval(async () => {
     n++;
     try {
-      const j = await (await fetch(CFG.dataUrl + '?t=' + Date.now(), { cache: 'no-store' })).json();
-      const apres = (j.mis_a_jour_le || '') + '|' + (j.opportunites || []).length + '|' + (j.synthese && j.synthese.resume || '');
+      const j = await (await fetch('data/manifest.json?t=' + Date.now(), { cache: 'no-store' })).json();
+      const apres = JSON.stringify(j.lots || []);
       if (apres !== avant) {
         clearInterval(attendreMiseAJour.t); await loadVeille(); buildFilterOptions(); render();
         btn.disabled = false; btn.querySelector('.lbl').textContent = 'Lancer la veille'; toast('Nouvelles opportunités chargées ✓');
@@ -660,6 +704,7 @@ function bindUI() {
   $('#f-open').onchange = e => { S.f.open = e.target.checked; render(); };
   $('#btn-add').onclick = () => openForm();
   $('#btn-veille').onclick = lancerVeille;
+  $('#btn-lock').onclick = async () => { await Coffre.oublier(); location.reload(); };
   $('#btn-export').onclick = exportCSV;
   $('#btn-theme').onclick = () => {
     const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
@@ -678,10 +723,21 @@ function bindUI() {
 /* ───────── Démarrage ───────── */
 async function loadVeille() {
   try {
-    const r = await fetch(CFG.dataUrl + '?t=' + Date.now(), { cache: 'no-store' });
-    const j = await r.json();
-    S.veille = (j.opportunites || []).map(o => ({ ...o, source: 'veille' }));
-    S.pistes = j.pistes || []; S.synthese = j.synthese || null; S.updated = j.mis_a_jour_le || '';
+    const r = await fetch('data/manifest.json?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) { S.veille = []; S.pistes = []; S.synthese = null; S.updated = ''; return; }
+    const m = await r.json();
+    const lots = await Promise.all((m.lots || []).map(async nom => {
+      try { const l = await (await fetch('data/lots/' + encodeURIComponent(nom), { cache: 'no-store' })).json(); return await Coffre.dechiffrerLot(l, S.cle); }
+      catch (e) { console.error('Lot illisible', nom, e); return null; }
+    }));
+    const parId = new Map(); let pistes = [], synthese = null;
+    lots.filter(Boolean).forEach(l => {
+      (l.opportunites || []).forEach(o => parId.set(o.id, { ...(parId.get(o.id) || {}), ...o, source: 'veille' }));
+      if (Array.isArray(l.pistes)) pistes = l.pistes;
+      if (l.synthese) synthese = l.synthese;
+    });
+    S.veille = [...parId.values()]; S.pistes = pistes; S.synthese = synthese; S.updated = m.mis_a_jour_le || '';
+    if (lots.some(x => x === null)) toast('Certains lots n’ont pas pu être déchiffrés');
   } catch (e) { console.error(e); toast('Impossible de charger les données de la veille'); }
 }
 async function start() {
@@ -698,14 +754,64 @@ async function start() {
   go(['dashboard', 'pipeline', 'list', 'calendar', 'map'].includes(v) ? v : 'dashboard');
 }
 
+/* ───────── Coffre : écrans de configuration et de déverrouillage ───────── */
+function ecranCoffre(html) { const c = $('#coffre'); c.innerHTML = `<div class="box">${html}</div>`; c.classList.remove('hidden'); return c; }
+async function deverrouiller() {
+  const f = await Coffre.lireCle();
+  if (!f) return assistantCoffre();
+  const memo = await Coffre.souvenir();
+  if (memo) { S.cle = memo; return demarrer(); }
+  const c = ecranCoffre(`<img src="assets/logo-egc-icone.webp" alt="EGC"><h2>Opportunités EGC</h2>
+    <p class="muted small" style="margin:0">Espace privé. Saisis ta phrase secrète pour déchiffrer les opportunités.</p>
+    <form id="f-unlock" style="display:flex;flex-direction:column;gap:12px">
+      <label class="field">Phrase secrète<input class="input" type="password" id="u-pass" autocomplete="current-password" required autofocus></label>
+      <label class="toggle"><input type="checkbox" id="u-mem"> Se souvenir sur cet appareil</label>
+      <div class="err" id="u-err"></div>
+      <button class="btn primary" style="justify-content:center" id="u-go">Déverrouiller</button></form>`);
+  $('#f-unlock', c).onsubmit = async e => {
+    e.preventDefault(); $('#u-err').textContent = ''; $('#u-go').disabled = true; $('#u-go').textContent = 'Déchiffrement…';
+    try { S.cle = await Coffre.ouvrir($('#u-pass').value, f); if ($('#u-mem').checked) await Coffre.memoriser(S.cle); demarrer(); }
+    catch { $('#u-err').textContent = 'Phrase secrète incorrecte.'; $('#u-go').disabled = false; $('#u-go').textContent = 'Déverrouiller'; }
+  };
+}
+function assistantCoffre() {
+  const c = ecranCoffre(`<img src="assets/logo-egc-icone.webp" alt="EGC"><h2>Première configuration</h2>
+    <p class="small" style="margin:0;text-align:justify">Choisis une <b>phrase secrète</b> : elle protège toutes tes opportunités. Elle ne quitte jamais ce navigateur, personne d'autre (Claude compris) ne la connaît.</p>
+    <p class="muted small" style="margin:0;text-align:justify">Au moins 4 mots ou 16 caractères, par exemple « baobab-QGIS-Dijon-2027-orange ». Garde-la dans ton gestionnaire de mots de passe : si elle est perdue, les offres déjà publiées ne pourront plus être lues.</p>
+    <form id="f-setup" style="display:flex;flex-direction:column;gap:12px">
+      <label class="field">Phrase secrète<input class="input" type="password" id="s-p1" autocomplete="new-password" required minlength="16"></label>
+      <label class="field">Confirmation<input class="input" type="password" id="s-p2" autocomplete="new-password" required></label>
+      <div class="err" id="s-err"></div>
+      <button class="btn primary" style="justify-content:center" id="s-go">Créer ma clé</button></form>`);
+  $('#f-setup', c).onsubmit = async e => {
+    e.preventDefault();
+    const p1 = $('#s-p1').value, p2 = $('#s-p2').value;
+    if (p1.length < 16) return $('#s-err').textContent = 'Au moins 16 caractères, s’il te plaît.';
+    if (p1 !== p2) return $('#s-err').textContent = 'Les deux saisies sont différentes.';
+    $('#s-go').disabled = true; $('#s-go').textContent = 'Création de la clé…';
+    const { fichier, cle } = await Coffre.creer(p1);
+    const texte = JSON.stringify(fichier);
+    ecranCoffre(`<h2>✅ Clé créée</h2>
+      <p class="small" style="margin:0;text-align:justify">Dernière étape : envoie ce bloc à Claude dans le projet « Projet EGC ». Il ne contient que la clé publique et ta clé privée <b>chiffrée par ta phrase secrète</b> : on peut le transmettre sans risque.</p>
+      <textarea class="input" id="k-txt" readonly style="min-height:120px;font-family:monospace;font-size:11px">${esc(texte)}</textarea>
+      <button class="btn primary" style="justify-content:center" id="k-copy">Copier le bloc</button>
+      <a class="btn" style="justify-content:center" id="k-dl" download="cle.json">Télécharger cle.json</a>
+      <p class="muted small" style="margin:0">Une fois le bloc déposé dans le dépôt, recharge cette page et saisis ta phrase secrète.</p>`);
+    $('#k-dl').href = URL.createObjectURL(new Blob([texte], { type: 'application/json' }));
+    $('#k-copy').onclick = async () => { try { await navigator.clipboard.writeText(texte); toast('Bloc copié ✓'); } catch { $('#k-txt').select(); toast('Sélectionne et copie le texte'); } };
+    S.cleProvisoire = cle;
+  };
+}
+function demarrer() { $('#coffre').classList.add('hidden'); start(); }
+
 (async () => {
   try {
     const { needLogin } = await store.init();
-    if (!needLogin) return start();
+    if (!needLogin) return deverrouiller();
     $('#login').classList.remove('hidden');
     $('#login-form').onsubmit = async e => {
       e.preventDefault(); $('#login-err').textContent = '';
-      try { await store.login($('#login-email').value.trim(), $('#login-pass').value); start(); }
+      try { await store.login($('#login-email').value.trim(), $('#login-pass').value); $('#login').classList.add('hidden'); deverrouiller(); }
       catch (err) { $('#login-err').textContent = 'Connexion refusée : vérifie l’e-mail et le mot de passe.'; }
     };
     $('#login-magic').onclick = async () => {
@@ -713,7 +819,7 @@ async function start() {
       try { await store.magic(em); $('#login-err').style.color = 'var(--ok)'; $('#login-err').textContent = 'Lien envoyé : ouvre ton e-mail.'; }
       catch (err) { $('#login-err').textContent = err.message; }
     };
-    store.sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && session && $('#app').classList.contains('hidden')) { store.user = session.user; start(); } });
+    store.sb.auth.onAuthStateChange((ev, session) => { if (ev === 'SIGNED_IN' && session && $('#app').classList.contains('hidden') && !$('#login').classList.contains('hidden')) { store.user = session.user; $('#login').classList.add('hidden'); deverrouiller(); } });
   } catch (e) {
     console.error(e); document.body.innerHTML = `<div style="padding:40px;font-family:sans-serif">Erreur au démarrage : ${esc(e.message || e)}</div>`;
   }

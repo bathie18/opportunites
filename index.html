@@ -32,6 +32,9 @@
     </form>
   </section>
 
+  <!-- Coffre : configuration de la clé et déverrouillage -->
+  <section id="coffre" class="login hidden"></section>
+
   <div id="app" class="hidden">
     <header class="topbar">
       <a class="brand" href="https://expert-geomatique.fr" title="expert-geomatique.fr">
@@ -50,14 +53,14 @@
         <button class="btn" id="btn-veille" title="Lancer la veille maintenant, sans attendre lundi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 4v5h-5"/></svg><span class="lbl">Lancer la veille</span></button>
         <button class="btn primary" id="btn-add"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg><span class="lbl">Ajouter</span></button>
         <button class="btn icon" id="btn-export" title="Exporter en CSV (Excel)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></button>
+        <button class="btn icon" id="btn-lock" title="Verrouiller (oublier la clé sur cet appareil)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></button>
         <button class="btn icon" id="btn-theme" title="Thème clair / sombre"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg></button>
         <button class="btn icon hidden" id="btn-logout" title="Se déconnecter"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></svg></button>
       </div>
     </header>
 
     <div id="demo-banner" class="banner hidden">
-      <b>Mode démonstration.</b> Tes statuts, notes et dossiers sont enregistrés dans ce navigateur uniquement.
-      Renseigne <code>config.js</code> avec ton projet Supabase pour les synchroniser et les sécuriser.
+      <b>Données chiffrées ✓</b> Les opportunités ne sont lisibles qu’avec ta phrase secrète. Tes statuts, notes et dossiers restent pour l’instant dans ce navigateur ; Supabase permettra de les retrouver sur tous tes appareils.
     </div>
 
     <div class="filters" id="filters">

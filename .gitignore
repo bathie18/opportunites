@@ -1,0 +1,3 @@
+# Ne jamais versionner de lot en clair
+*.clair.json
+*.plain.json
