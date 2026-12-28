@@ -1,6 +1,6 @@
 {
   "mis_a_jour_le": "2026-12-21",
-  "source": "Veille hebdomadaire automatique Expert Géomatique Conseils (chaque lundi)",
+  "source": "Veille hebdomadaire automatique Expert Géomatique Conseils (chaque lundi à 06h47)",
   "opportunites": [
     {
       "id": "ef-16885-opa-ac",
@@ -285,5 +285,13 @@
     "UA / UE : GMES & Africa, phase 2.",
     "SBEE (Bénin) : mise en place d'un SIG et acquisition de logiciels, avis officiel à retrouver.",
     "FAO Sénégal : AMI GCP/SEN/084/JPN (UNGM 326066), clôture 06/01/2027, thème à vérifier."
-  ]
+  ],
+  "synthese": {
+    "date": "2026-12-28",
+    "resume": "La veille est désormais centrée sur EGC, en priorité en Bourgogne-Franche-Comté et en France. Les offres affichées pour l'instant proviennent des premières veilles, plus internationales ; les marchés et missions français apparaîtront dès le prochain passage, lundi 4 janvier 2027.",
+    "a_traiter": [
+      "ef-16885-opa-ac"
+    ],
+    "remarques": []
+  }
 }

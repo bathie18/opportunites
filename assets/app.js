@@ -158,7 +158,7 @@ const store = USE_SUPABASE ? SupaStore : LocalStore;
 
 /* ───────── État ───────── */
 const S = {
-  veille: [], perso: [], pistes: [], updated: '', suivi: {}, docs: [],
+  veille: [], perso: [], pistes: [], synthese: null, updated: '', suivi: {}, docs: [],
   view: 'dashboard', sort: { key: 'date_limite', dir: 1 }, cal: (() => { const d = today0(); d.setDate(1); return d; })(),
   f: { q: '', zone: '', pert: '', type: '', pays: '', statut: '', open: true },
   openId: null, map: null, mapLayer: null
@@ -232,7 +232,12 @@ function renderDashboard() {
   const bail = {}; L.forEach(o => { const k = o.bailleur || o.organisation || '—'; bail[k] = (bail[k] || 0) + 1; });
   const bailArr = Object.entries(bail).sort((a, b) => b[1] - a[1]).slice(0, 7); const maxB = Math.max(1, ...bailArr.map(b => b[1]));
 
-  $('#v-dashboard').innerHTML = `
+  const sy = S.synthese;
+  const syHTML = sy && sy.resume ? `<div class="panel synth"><h3>📰 Synthèse de la veille du ${fmtDate(sy.date || S.updated, { day: 'numeric', month: 'long', year: 'numeric' })}</h3>
+    <p style="margin:0 0 8px;text-align:justify">${esc(sy.resume)}</p>
+    ${(sy.a_traiter || []).map(byId).filter(Boolean).length ? `<div class="rows">${(sy.a_traiter || []).map(byId).filter(Boolean).map(rowHTML).join('')}</div>` : ''}
+    ${(sy.remarques || []).length ? `<div class="muted small" style="margin-top:8px">${sy.remarques.map(r => '⚠️ ' + esc(r)).join('<br>')}</div>` : ''}</div>` : '';
+  $('#v-dashboard').innerHTML = `${syHTML}
   <div class="kpis">
     <div class="kpi" style="--k:var(--accent-2)" data-kpi="open"><div class="v">${open.length}</div><div class="l">Opportunités ouvertes</div><div class="s">${L.length} au total (filtres)</div></div>
     <div class="kpi" style="--k:var(--danger)" data-kpi="urgent"><div class="v">${urgent.length}</div><div class="l">Échéance ≤ 7 jours</div><div class="s">à traiter en priorité</div></div>
@@ -623,7 +628,7 @@ async function loadVeille() {
     const r = await fetch(CFG.dataUrl + '?t=' + Date.now(), { cache: 'no-store' });
     const j = await r.json();
     S.veille = (j.opportunites || []).map(o => ({ ...o, source: 'veille' }));
-    S.pistes = j.pistes || []; S.updated = j.mis_a_jour_le || '';
+    S.pistes = j.pistes || []; S.synthese = j.synthese || null; S.updated = j.mis_a_jour_le || '';
   } catch (e) { console.error(e); toast('Impossible de charger les données de la veille'); }
 }
 async function start() {

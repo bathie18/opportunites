@@ -70,7 +70,7 @@ Tant que `config.js` est vide, la page fonctionne sans compte : le suivi et les 
 
 ## Alimentation par la veille
 
-Chaque lundi, la veille automatique met à jour `data/opportunites.json` dans ce dépôt (offres nouvelles et mises à jour, champ `mis_a_jour_le`, liste `pistes`). Format d'une opportunité :
+Chaque lundi, la veille automatique met à jour `data/opportunites.json` dans ce dépôt : offres nouvelles et mises à jour, `mis_a_jour_le`, liste `pistes` et objet `synthese` (`date`, `resume`, `a_traiter` : liste d'id, `remarques`), affiché en tête du tableau de bord. La page est le seul livrable de la veille : aucune notification n'est envoyée. Format d'une opportunité :
 
 ```json
 {
