@@ -63,7 +63,10 @@
       <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         <input id="f-q" placeholder="Rechercher : intitulé, organisation, pays, référence…" /></div>
       <select class="select" id="f-pert"><option value="">Toute pertinence</option><option value="haute">Haute</option><option value="moyenne">Moyenne</option><option value="basse">Basse</option></select>
-      <select class="select" id="f-type"><option value="">Tous les types</option><option value="individuel">Individuel</option><option value="cabinet">Cabinet</option></select>
+      <div class="seg" id="f-zone">
+        <button data-v="" class="on">Toutes zones</button><button data-v="bfc">BFC</button><button data-v="france">France</button><button data-v="international">International</button>
+      </div>
+      <select class="select" id="f-type"><option value="">Tous les types</option><option value="mission">Mission / consultance</option><option value="marche">Marché public</option><option value="formation">Formation / intervention</option><option value="emploi">Emploi</option><option value="appel_projets">Appel à projets / AMI</option></select>
       <select class="select" id="f-pays"><option value="">Tous les pays</option></select>
       <select class="select" id="f-statut"><option value="">Tous les statuts</option></select>
       <label class="toggle"><input type="checkbox" id="f-open" checked /> Masquer les offres closes non suivies</label>

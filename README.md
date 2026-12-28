@@ -1,6 +1,6 @@
 # Opportunités · Expert Géomatique Conseils (EGC)
 
-Page de suivi des opportunités d'EGC (consultances, missions d'expert, AMI) détectées par la veille hebdomadaire, avec suivi de positionnement et dossiers de réponse. Les offres destinées au CEGIT (cabinet) n'y figurent pas.
+Page de suivi des opportunités d'EGC (marchés publics, consultances, formations, AMI), en priorité en Bourgogne-Franche-Comté et en France, détectées par la veille hebdomadaire, avec suivi de positionnement et dossiers de réponse. Les offres destinées au CEGIT (cabinet) n'y figurent pas.
 
 Adresse cible : **https://opportunites.expert-geomatique.fr**
 
@@ -17,7 +17,7 @@ Adresse cible : **https://opportunites.expert-geomatique.fr**
 
 Statuts : À étudier → Je compte me positionner → Dossier en préparation → Positionné / soumis → Retenu / Non retenu (ou Écarté).
 
-Autres fonctions : ajout manuel d'une opportunité (contact direct, marché hors veille), filtres (pertinence, type, pays, statut), recherche (touche `/`), export CSV pour Excel, thème clair/sombre, lien direct vers une fiche (`#opp=<id>`).
+Autres fonctions : ajout manuel d'une opportunité (contact direct, marché hors veille), filtres (zone BFC / France / International, type, pertinence, pays, statut), recherche (touche `/`), export CSV pour Excel, thème clair/sombre, lien direct vers une fiche (`#opp=<id>`).
 
 ## Organisation des fichiers
 
@@ -77,8 +77,9 @@ Chaque lundi, la veille automatique met à jour `data/opportunites.json` dans ce
   "id": "identifiant-stable-unique",
   "detecte_le": "2026-12-21",
   "titre": "…", "organisation": "…", "bailleur": "…",
-  "pays": "Cameroun", "code_pays": "CM", "ville": "Yaoundé",
-  "type": "individuel | cabinet | non_precise",
+  "pays": "France", "code_pays": "FR",
+  "region": "Bourgogne-Franche-Comté", "departement": "Côte-d'Or (21)", "ville": "Dijon",
+  "type": "mission | marche | formation | emploi | appel_projets | non_precise",
   "entite": "EGC",
   "reference": "…", "duree": "…",
   "date_limite": "2027-01-08T15:31",

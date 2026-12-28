@@ -207,6 +207,7 @@ td .t { font-weight: 600; max-width: 460px; }
 .cal .ev:hover { filter: brightness(1.1); }
 
 /* ───────── Carte ───────── */
+[data-theme='dark'] #map .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.6); }
 #map { height: calc(100vh - 230px); min-height: 420px; border-radius: var(--radius); border: 1px solid var(--line); }
 .map-wrap { display: grid; grid-template-columns: 1fr 320px; gap: 14px; }
 .leaflet-popup-content { font-family: var(--font-body); font-size: 13px; }

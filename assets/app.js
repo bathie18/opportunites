@@ -23,6 +23,11 @@ const STATUTS = [
 const ST = Object.fromEntries(STATUTS.map(s => [s.id, s]));
 const ACTIVE = ['interesse', 'en_preparation'];
 const DONE = ['soumis', 'gagne', 'perdu', 'ecarte'];
+// Types d'opportunités et zones géographiques
+const TYPES = { mission: 'Mission / consultance', marche: 'Marché public', formation: 'Formation / intervention', emploi: 'Emploi', appel_projets: 'Appel à projets / AMI', individuel: 'Mission / consultance', cabinet: 'Marché (cabinet)', non_precise: 'À préciser' };
+const typeKey = t => t === 'individuel' ? 'mission' : (t || 'non_precise');
+const zoneOf = o => { const r = (o.region || '').toLowerCase(); if ((o.code_pays || '').toUpperCase() === 'FR' || /france/i.test(o.pays || '')) return /bourgogne|franche|bfc/.test(r) ? 'bfc' : 'france'; return 'international'; };
+const ZONES = { bfc: 'Bourgogne-Franche-Comté', france: 'France (hors BFC)', international: 'International' };
 const CATEGORIES = ['Offre technique', 'Offre financière', 'CV', 'Lettre de motivation', "Manifestation d'intérêt",
   'Références / attestations', 'Avis / TDR', 'Correspondance', 'Contrat', 'Autre'];
 
@@ -155,7 +160,7 @@ const store = USE_SUPABASE ? SupaStore : LocalStore;
 const S = {
   veille: [], perso: [], pistes: [], updated: '', suivi: {}, docs: [],
   view: 'dashboard', sort: { key: 'date_limite', dir: 1 }, cal: (() => { const d = today0(); d.setDate(1); return d; })(),
-  f: { q: '', pert: '', type: '', pays: '', statut: '', open: true },
+  f: { q: '', zone: '', pert: '', type: '', pays: '', statut: '', open: true },
   openId: null, map: null, mapLayer: null
 };
 // La page est celle d'EGC : les offres destinées au seul CEGIT (cabinet) sont écartées
@@ -168,12 +173,13 @@ const docsOf = id => S.docs.filter(d => d.opp_id === id);
 function visible(o) {
   const f = S.f, s = suiviOf(o.id);
   if (f.pert && o.pertinence !== f.pert) return false;
-  if (f.type && o.type !== f.type) return false;
+  if (f.zone && zoneOf(o) !== f.zone) return false;
+  if (f.type && typeKey(o.type) !== f.type) return false;
   if (f.pays && o.pays !== f.pays) return false;
   if (f.statut && s.statut !== f.statut) return false;
   if (f.open && isClosed(o) && ['nouvelle', 'ecarte'].includes(s.statut) && !f.statut) return false;
   if (f.q) {
-    const hay = [o.titre, o.organisation, o.bailleur, o.pays, o.ville, o.reference, o.resume, (o.theme || []).join(' '), s.notes].join(' ').toLowerCase()
+    const hay = [o.titre, o.organisation, o.bailleur, o.pays, o.region, o.departement, o.ville, o.reference, o.resume, (o.theme || []).join(' '), s.notes].join(' ').toLowerCase()
       .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     const q = f.q.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     if (!q.split(/\s+/).every(w => hay.includes(w))) return false;
@@ -200,12 +206,13 @@ async function setSuivi(id, patch, { quiet } = {}) {
 /* ───────── Petits composants ───────── */
 const chipEnt = o => '';
 const chipPert = o => o.pertinence ? `<span class="chip ${o.pertinence}">${o.pertinence === 'haute' ? '★ ' : ''}${esc(o.pertinence[0].toUpperCase() + o.pertinence.slice(1))}</span>` : '';
-const chipType = o => `<span class="chip">${o.type === 'cabinet' ? 'Cabinet' : o.type === 'individuel' ? 'Individuel' : 'À préciser'}</span>`;
+const chipType = o => `<span class="chip">${esc(TYPES[typeKey(o.type)] || 'À préciser')}</span>`;
+const lieu = o => [o.ville, o.departement, o.region].filter(Boolean).join(' · ');
 const chipSt = st => `<span class="status-pill" style="color:${ST[st].color}"><span class="dot"></span>${esc(ST[st].label)}</span>`;
 const dueBox = o => { const d = dueInfo(o, suiviOf(o.id).statut); return `<div class="due ${d.cls}" title="${esc(fmtDateTime(o.date_limite))}"><b>${d.big}</b><span>${d.small}</span></div>`; };
 const dueChip = o => { const d = dueInfo(o, suiviOf(o.id).statut); return `<span class="deadline-chip ${d.cls}" title="${esc(fmtDateTime(o.date_limite))}">${d.cls === 'past' ? 'Close ' + d.small + ' ' + d.big : d.big === '—' ? 'Sans date' : d.big + ' · ' + d.small}</span>`; };
 const rowHTML = o => `<div class="row" data-open="${esc(o.id)}">${dueBox(o)}<div><div class="t">${esc(o.titre)}</div>
-  <div class="m">${flag(o.code_pays)} ${esc(o.pays)} · ${esc(o.organisation)}</div></div>
+  <div class="m">${flag(o.code_pays)} ${esc(o.region || o.pays)} · ${esc(o.organisation)}</div></div>
   <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end">${chipEnt(o)}${chipSt(suiviOf(o.id).statut)}</div></div>`;
 
 /* ───────── Vue : tableau de bord ───────── */
@@ -220,7 +227,7 @@ function renderDashboard() {
   const toStudy = L.filter(o => suiviOf(o.id).statut === 'nouvelle' && o.pertinence === 'haute' && !isClosed(o)).sort(byDeadline);
   const maxF = Math.max(1, ...STATUTS.map(s => cnt(s.id)));
 
-  const pays = {}; L.forEach(o => { pays[o.pays] = (pays[o.pays] || 0) + 1; });
+  const pays = {}; L.forEach(o => { const k = zoneOf(o) === 'international' ? o.pays : ZONES[zoneOf(o)]; pays[k] = (pays[k] || 0) + 1; });
   const paysArr = Object.entries(pays).sort((a, b) => b[1] - a[1]).slice(0, 7); const maxP = Math.max(1, ...paysArr.map(p => p[1]));
   const bail = {}; L.forEach(o => { const k = o.bailleur || o.organisation || '—'; bail[k] = (bail[k] || 0) + 1; });
   const bailArr = Object.entries(bail).sort((a, b) => b[1] - a[1]).slice(0, 7); const maxB = Math.max(1, ...bailArr.map(b => b[1]));
@@ -246,7 +253,7 @@ function renderDashboard() {
     </div>
   </div>
   <div class="grid-3">
-    <div class="panel"><h3>🌍 Par pays</h3><div class="bars">${paysArr.map(([p, n]) => `<div class="bar"><span>${flag(A.find(o => o.pays === p)?.code_pays)} ${esc(p)}</span><div class="track"><div class="fill" style="width:${100 * n / maxP}%"></div></div><span class="n">${n}</span></div>`).join('') || '<div class="empty">—</div>'}</div></div>
+    <div class="panel"><h3>🌍 Par zone</h3><div class="bars">${paysArr.map(([p, n]) => `<div class="bar"><span>${ZONES.bfc === p || ZONES.france === p ? '🇫🇷' : flag(A.find(o => o.pays === p)?.code_pays)} ${esc(p)}</span><div class="track"><div class="fill" style="width:${100 * n / maxP}%"></div></div><span class="n">${n}</span></div>`).join('') || '<div class="empty">—</div>'}</div></div>
     <div class="panel"><h3>💶 Par bailleur / donneur d'ordre</h3><div class="bars">${bailArr.map(([b, n]) => `<div class="bar"><span title="${esc(b)}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(b)}</span><div class="track"><div class="fill" style="background:var(--accent-2);width:${100 * n / maxB}%"></div></div><span class="n">${n}</span></div>`).join('') || '<div class="empty">—</div>'}</div></div>
     <div class="panel"><h3>🔭 Pistes à surveiller</h3><div class="rows small">${S.pistes.map(p => `<div style="padding:5px 2px;border-bottom:1px solid var(--line)">${esc(p)}</div>`).join('') || '<div class="empty">—</div>'}</div></div>
   </div>`;
@@ -352,9 +359,14 @@ function renderMap() {
   setTimeout(() => {
     if (!window.L) { $('#map').innerHTML = '<div class="empty">Carte indisponible (Leaflet non chargé).</div>'; return; }
     if (!S.map) {
-      S.map = L.map('map', { worldCopyJump: true }).setView([8, 10], 3);
-      S.tiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/' + (document.documentElement.dataset.theme === 'dark' ? 'dark_all' : 'light_all') + '/{z}/{x}/{y}{r}.png',
-        { attribution: '© OpenStreetMap, © CARTO', subdomains: 'abcd', maxZoom: 12 }).addTo(S.map);
+      S.map = L.map('map', { worldCopyJump: true }).setView([46.8, 4.5], 5);
+      // Fonds sans clé d'API : OpenStreetMap (par défaut) et Plan IGN (Géoplateforme)
+      const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+        { attribution: '© <a href="https://www.openstreetmap.org/copyright">contributeurs OpenStreetMap</a>', maxZoom: 18 });
+      const ign = L.tileLayer('https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2&STYLE=normal&TILEMATRIXSET=PM&FORMAT=image/png&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}',
+        { attribution: '© <a href="https://geoservices.ign.fr">IGN – Géoplateforme</a>', maxZoom: 18 });
+      osm.addTo(S.map); S.tiles = osm;
+      L.control.layers({ 'OpenStreetMap': osm, 'Plan IGN (France)': ign }, null, { position: 'topright' }).addTo(S.map);
     }
     S.map.invalidateSize();
     if (S.mapLayer) S.mapLayer.remove();
@@ -401,7 +413,7 @@ function renderDrawer() {
   </div>
   <div class="dr-body">
     <div class="sec"><h4>L'essentiel</h4><div class="facts">
-      <div class="fact"><div class="k">📍 Où</div><div class="v">${flag(o.code_pays)} ${esc(o.pays)}${o.ville ? ' · ' + esc(o.ville) : ''}</div></div>
+      <div class="fact"><div class="k">📍 Où</div><div class="v">${flag(o.code_pays)} ${esc(o.pays)}${lieu(o) ? '<div class="muted small">' + esc(lieu(o)) + '</div>' : ''}</div></div>
       <div class="fact"><div class="k">⏰ Date limite</div><div class="v" style="${d.cls === 'urgent' ? 'color:var(--danger)' : d.cls === 'soon' ? 'color:var(--warn)' : ''}">${esc(fmtDateTime(o.date_limite))}<div class="muted small">${esc(d.label)}</div></div></div>
       <div class="fact"><div class="k">🏛️ Qui</div><div class="v">${esc(o.organisation)}</div></div>
       <div class="fact"><div class="k">💶 Financement</div><div class="v">${esc(o.bailleur || '—')}</div></div>
@@ -411,7 +423,7 @@ function renderDrawer() {
         ${(o.theme || []).length ? `<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:7px">${o.theme.map(t => `<span class="chip">${esc(t)}</span>`).join('')}</div>` : ''}</div>
       ${o.points_bloquants ? `<div class="fact wide" style="border-color:color-mix(in srgb,var(--warn) 45%,transparent)"><div class="k">⚠️ Points de vigilance</div><div class="v" style="font-weight:500">${esc(o.points_bloquants)}</div></div>` : ''}
       <div class="fact"><div class="k">🔎 Détectée le</div><div class="v">${fmtDate(o.detecte_le)}</div></div>
-      <div class="fact"><div class="k">🧑‍💼 Type de mission</div><div class="v">${o.type === 'cabinet' ? 'Cabinet / bureau d’études' : o.type === 'individuel' ? 'Expert individuel' : 'À préciser'}</div></div>
+      <div class="fact"><div class="k">🧑‍💼 Type</div><div class="v">${esc(TYPES[typeKey(o.type)] || 'À préciser')}</div></div>
     </div></div>
 
     <div class="sec"><h4>Mon positionnement</h4>
@@ -513,7 +525,7 @@ async function upload(oppId, files) {
 
 /* ───────── Ajout / modification manuelle ───────── */
 function openForm(o) {
-  const e = o || { id: 'perso-' + uid(), detecte_le: isoDay(new Date()), type: 'individuel', entite: 'EGC', pertinence: 'moyenne', theme: [], pieces: [] };
+  const e = o || { id: 'perso-' + uid(), detecte_le: isoDay(new Date()), type: 'mission', entite: 'EGC', pays: 'France', code_pays: 'FR', region: 'Bourgogne-Franche-Comté', pertinence: 'moyenne', theme: [], pieces: [] };
   const v = k => esc(e[k] ?? '');
   $('#modal-root').innerHTML = `<div class="modal" id="modal"><form class="box" id="opp-form">
     <header><h3>${o ? 'Modifier l’opportunité' : 'Nouvelle opportunité'}</h3><span class="spacer"></span><button type="button" class="btn icon ghost" id="m-x">✕</button></header>
@@ -525,7 +537,9 @@ function openForm(o) {
       <label>Code pays ISO (SN, ML, FR…)<input class="input" name="code_pays" maxlength="2" value="${v('code_pays')}" style="text-transform:uppercase"></label>
       <label>Ville<input class="input" name="ville" value="${v('ville')}"></label>
       <label>Date limite (quand)<input class="input" type="datetime-local" name="date_limite" value="${v('date_limite')}"></label>
-      <label>Type<select class="select" name="type"><option value="individuel" ${e.type === 'individuel' ? 'selected' : ''}>Individuel</option><option value="cabinet" ${e.type === 'cabinet' ? 'selected' : ''}>Cabinet</option><option value="non_precise" ${e.type === 'non_precise' ? 'selected' : ''}>À préciser</option></select></label>
+      <label>Type<select class="select" name="type">${['mission', 'marche', 'formation', 'emploi', 'appel_projets', 'non_precise'].map(t => `<option value="${t}" ${typeKey(e.type) === t ? 'selected' : ''}>${TYPES[t]}</option>`).join('')}</select></label>
+      <label>Région (France)<input class="input" name="region" value="${v('region')}" placeholder="Bourgogne-Franche-Comté"></label>
+      <label>Département<input class="input" name="departement" value="${v('departement')}" placeholder="Côte-d'Or (21)"></label>
       <label>Pertinence<select class="select" name="pertinence">${['haute', 'moyenne', 'basse'].map(x => `<option value="${x}" ${e.pertinence === x ? 'selected' : ''}>${x[0].toUpperCase() + x.slice(1)}</option>`).join('')}</select></label>
       <label>Référence<input class="input" name="reference" value="${v('reference')}"></label>
       <label>Durée<input class="input" name="duree" value="${v('duree')}"></label>
@@ -552,9 +566,9 @@ function openForm(o) {
 
 /* ───────── Export CSV (Excel FR) ───────── */
 function exportCSV() {
-  const head = ['Échéance', 'Intitulé', 'Organisation', 'Bailleur', 'Pays', 'Ville', 'Type', 'Pertinence', 'Référence', 'Mon statut', 'Date soumission', 'Montant', 'Devise', 'Nb documents', 'Notes', 'Lien'];
+  const head = ['Échéance', 'Intitulé', 'Organisation', 'Bailleur', 'Pays', 'Région', 'Département', 'Ville', 'Type', 'Pertinence', 'Référence', 'Mon statut', 'Date soumission', 'Montant', 'Devise', 'Nb documents', 'Notes', 'Lien'];
   const rows = list().sort(byDeadline).map(o => { const s = suiviOf(o.id);
-    return [o.date_limite, o.titre, o.organisation, o.bailleur, o.pays, o.ville, o.type, o.pertinence, o.reference, ST[s.statut].label, s.date_soumission, s.montant, s.devise, docsOf(o.id).length, s.notes, o.lien]; });
+    return [o.date_limite, o.titre, o.organisation, o.bailleur, o.pays, o.region, o.departement, o.ville, TYPES[typeKey(o.type)], o.pertinence, o.reference, ST[s.statut].label, s.date_soumission, s.montant, s.devise, docsOf(o.id).length, s.notes, o.lien]; });
   const csv = [head, ...rows].map(r => r.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
   a.download = `opportunites-egc-${isoDay(new Date())}.csv`; a.click();
@@ -568,9 +582,9 @@ function buildFilterOptions() {
   syncFilterUI();
 }
 function syncFilterUI() {
-  $('#f-q').value = S.f.q; $('#f-pert').value = S.f.pert; $('#f-type').value = S.f.type; $('#f-pays').value = S.f.pays; $('#f-statut').value = S.f.statut; $('#f-open').checked = S.f.open;
+  $('#f-q').value = S.f.q; $('#f-pert').value = S.f.pert; $('#f-type').value = S.f.type; $$('#f-zone button').forEach(b => b.classList.toggle('on', b.dataset.v === S.f.zone)); $('#f-pays').value = S.f.pays; $('#f-statut').value = S.f.statut; $('#f-open').checked = S.f.open;
 }
-function resetFilters(rerender = true) { S.f = { q: '', pert: '', type: '', pays: '', statut: '', open: true }; syncFilterUI(); if (rerender) render(); }
+function resetFilters(rerender = true) { S.f = { q: '', zone: '', pert: '', type: '', pays: '', statut: '', open: true }; syncFilterUI(); if (rerender) render(); }
 function go(view) {
   S.view = view; try { localStorage.setItem('opp_view', view); } catch {}
   $$('.tab').forEach(t => t.classList.toggle('active', t.dataset.view === view));
@@ -584,6 +598,7 @@ function render() {
 function bindUI() {
   $$('.tab').forEach(t => t.onclick = () => go(t.dataset.view));
   $('#f-q').oninput = debounce(e => { S.f.q = e.target.value; render(); }, 200);
+  $$('#f-zone button').forEach(b => b.onclick = () => { S.f.zone = b.dataset.v; syncFilterUI(); render(); });
   [['#f-pert', 'pert'], ['#f-type', 'type'], ['#f-pays', 'pays'], ['#f-statut', 'statut']].forEach(([sel, k]) => $(sel).onchange = e => { S.f[k] = e.target.value; render(); });
   $('#f-open').onchange = e => { S.f.open = e.target.checked; render(); };
   $('#btn-add').onclick = () => openForm();
@@ -591,7 +606,6 @@ function bindUI() {
   $('#btn-theme').onclick = () => {
     const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = t; try { localStorage.setItem('opp_theme', t); } catch {}
-    if (S.tiles) S.tiles.setUrl('https://{s}.basemaps.cartocdn.com/' + (t === 'dark' ? 'dark_all' : 'light_all') + '/{z}/{x}/{y}{r}.png');
   };
   $('#scrim').onclick = closeDrawer;
   document.addEventListener('keydown', e => {
