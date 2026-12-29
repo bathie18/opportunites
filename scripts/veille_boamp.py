@@ -216,6 +216,9 @@ def main():
         ev = evaluer(r)
         if ev:
             score, pert, themes = ev
+            en_bfc = any(str(d) in BFC for d in (r.get('code_departement') or []))
+            if pert == 'basse' and not en_bfc:
+                continue  # hors BFC, on ne garde que les pertinences moyenne et haute
             nouvelles.append((score, vers_opportunite(r, pert, themes, score)))
     nouvelles.sort(key=lambda x: (-x[0], x[1]['date_limite'] or '9'))
     opps = [o for _, o in nouvelles][:60]
