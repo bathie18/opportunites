@@ -1,0 +1,44 @@
+name: Veille BOAMP (EGC)
+
+on:
+  schedule:
+    - cron: '17 5 * * 1-5'   # du lundi au vendredi vers 6 h-7 h (heure de Paris)
+  workflow_dispatch:
+    inputs:
+      jours:
+        description: 'Fenêtre de publication à examiner (jours)'
+        required: false
+        default: '45'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: veille-boamp
+  cancel-in-progress: false
+
+jobs:
+  veille:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Dépendances
+        run: pip install cryptography
+      - name: Collecte BOAMP, tri EGC et chiffrement
+        # Le journal est public : le script n'affiche que des compteurs, jamais le contenu des offres.
+        run: python3 scripts/veille_boamp.py --jours "${{ github.event.inputs.jours || '45' }}"
+      - name: Publication du lot chiffré
+        run: |
+          git config user.name "Veille EGC"
+          git config user.email "bathie18@users.noreply.github.com"
+          git add data/lots data/manifest.json
+          if git diff --cached --quiet; then
+            echo "Aucun nouveau lot."
+          else
+            git commit -m "Veille BOAMP du $(date +%F)"
+            git push
+          fi

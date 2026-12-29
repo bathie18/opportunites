@@ -128,3 +128,16 @@ Le bouton en haut de la page relance la veille sans attendre lundi.
   3. Dans les *Secrets* de la fonction, ajoute `ROUTINE_ID`, `ROUTINE_TOKEN` et `ALLOWED_EMAIL` (ton e-mail de connexion).
 
 Après un lancement, la page vérifie toutes les 2 minutes si la veille a publié et se recharge toute seule. Chaque passage compte dans le quota quotidien de tâches de l'abonnement Claude ; une même tâche est limitée à 30 lancements par heure.
+
+## Collecte automatique BOAMP (GitHub Actions)
+
+Le workflow `.github/workflows/veille-boamp.yml` interroge chaque jour ouvré l'API open data du BOAMP
+(DILA, sans clé), retient les avis de marché encore ouverts qui correspondent aux services d'EGC
+(SIG, géomatique, adressage, géodonnées, open data, gouvernance des données, DECI, risques, carte
+scolaire, formation…), les classe (Bourgogne-Franche-Comté d'abord) et publie un lot **chiffré**
+avec la clé publique `data/cle.json`. Les doublons sont écartés grâce aux empreintes du manifeste.
+
+- Lancement manuel : onglet **Actions** → *Veille BOAMP (EGC)* → **Run workflow**.
+- Réglages : listes `MOTS`, `BONUS`, `EXCLUS` en tête de `scripts/veille_boamp.py`.
+- Le journal Actions étant public, le script n'affiche que des compteurs.
+- Ternum BFC et France Marchés n'ont pas d'API ouverte : utiliser leurs alertes e-mail.
