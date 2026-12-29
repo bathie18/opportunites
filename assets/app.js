@@ -7,7 +7,7 @@
 (() => {
 'use strict';
 
-const CFG = Object.assign({ supabaseUrl: '', supabaseAnonKey: '', dataUrl: 'data/opportunites.json', veilleFunction: 'lancer-veille', tacheUrl: 'https://claude.ai/code/routines' }, window.OPP_CONFIG || {});
+const CFG = Object.assign({ supabaseUrl: '', supabaseAnonKey: '', dataUrl: 'data/opportunites.json', veilleFunction: 'lancer-veille', tacheUrl: 'https://claude.ai/code/routines', boampUrl: 'https://github.com/bathie18/opportunites/actions/workflows/veille-boamp.yml' }, window.OPP_CONFIG || {});
 const USE_SUPABASE = !!(CFG.supabaseUrl && CFG.supabaseAnonKey && window.supabase);
 
 /* ───────── Référentiels ───────── */
@@ -634,10 +634,14 @@ function modal(title, html, actions) {
 }
 async function lancerVeille() {
   if (!USE_SUPABASE) {
-    const close = modal('Lancer la veille', `<p style="text-align:justify;margin-top:0">La veille sera lancée depuis Claude. Ouvre la tâche <b>« Veille hebdo opportunités EGC »</b> puis clique sur <b>Run now</b> (« Exécuter maintenant »).</p>
-      <p class="muted small" style="text-align:justify">Le passage dure en général 15 à 30 minutes. La page se met ensuite à jour toute seule. Une fois Supabase branché, ce bouton lancera la veille directement d'ici.</p>`,
-      `<button class="btn" id="m-c">Fermer</button><a class="btn primary" href="${esc(CFG.tacheUrl)}" target="_blank" rel="noopener" id="m-go">Ouvrir la tâche dans Claude ↗</a>`);
-    $('#m-c').onclick = close; $('#m-go').onclick = () => { close(); attendreMiseAJour(); };
+    const close = modal('Lancer la veille', `<p style="text-align:justify;margin-top:0">Deux collectes sont possibles :</p>
+      <p style="text-align:justify"><b>1. Collecte BOAMP</b> (2 à 3 minutes) : sur GitHub, clique sur <b>Run workflow</b> puis sur le bouton vert <b>Run workflow</b>.</p>
+      <p style="text-align:justify"><b>2. Veille complète</b> (15 à 30 minutes : France Marchés, Ternum BFC, profils acheteurs, emploi, formation) : dans Claude, ouvre la tâche <b>« Veille hebdo opportunités EGC »</b> puis clique sur <b>Run now</b>.</p>
+      <p class="muted small" style="text-align:justify">Garde cette page ouverte : elle se met à jour toute seule dès qu'un nouveau lot est publié.</p>`,
+      `<button class="btn" id="m-c">Fermer</button><a class="btn" href="${esc(CFG.boampUrl)}" target="_blank" rel="noopener" id="m-boamp">Collecte BOAMP ↗</a><a class="btn primary" href="${esc(CFG.tacheUrl)}" target="_blank" rel="noopener" id="m-go">Veille complète ↗</a>`);
+    $('#m-c').onclick = close;
+    $('#m-go').onclick = () => { close(); attendreMiseAJour(); };
+    $('#m-boamp').onclick = () => { close(); attendreMiseAJour(); };
     return;
   }
   const close = modal('Lancer la veille maintenant ?', `<p style="text-align:justify;margin-top:0">La veille va chercher les nouvelles opportunités, puis mettre la page à jour. Comptez 15 à 30 minutes ; vous pouvez fermer la page en attendant.</p>
