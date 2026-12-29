@@ -43,11 +43,16 @@ MOTS = [
     ('cartographie des risques', 5, 'Risques et crise'), ('inondation', 1, 'Risques et crise'),
     ('carte scolaire', 5, 'Carte scolaire'), ('sectorisation', 3, 'Analyse spatiale'),
     ('analyse spatiale', 5, 'Analyse spatiale'), ('accessibilité', 1, 'Analyse spatiale'),
+    ('cadastre', 4, 'Cadastre'), ('cadastral', 4, 'Cadastre'), ('foncier', 1, 'Foncier'),
+    ('Natura 2000', 2, 'Environnement'), ('habitats naturels', 2, 'Environnement'),
+    ('géographique', 3, 'SIG'), ('géospatial', 4, 'Géodonnées'), ('géodécisionnel', 5, 'Géodonnées'),
+    ('Lizmap', 5, 'WebSIG'), ('PostGIS', 5, 'SIG'), ('ArcGIS', 4, 'SIG'), ('base de données', 1, 'Données'),
+    ('donnée', 1, 'Données'), ('données', 1, 'Données'), ('tableau de bord', 1, 'Données'),
     ('topographique', 1, 'Topographie'), ('topographie', 1, 'Topographie'), ('géomètre', 1, 'Topographie'),
     ('détection des réseaux', 1, 'Réseaux'), ('télédétection', 3, 'Télédétection'), ('orthophotographie', 2, 'Imagerie'),
 ]
 # Thèmes qui, seuls, ne suffisent pas (métiers voisins mais pas le cœur d'EGC)
-FAIBLES = {'Topographie', 'Réseaux', 'Géolocalisation', 'Imagerie'}
+FAIBLES = {'Topographie', 'Réseaux', 'Géolocalisation', 'Imagerie', 'Données', 'Foncier', 'Environnement'}
 BONUS = [('formation', 2), ('assistance à maîtrise d\'ouvrage', 2), ('AMO', 2), ('accompagnement', 1),
          ('étude', 1), ('diagnostic', 1), ('schéma directeur', 1), ('conseil', 1), ('mise en place', 1)]
 EXCLUS = ['signalisation', 'signalétique', 'géothermie']  # faux amis possibles
@@ -101,7 +106,7 @@ def requete(where, limit=100, offset=0):
     params = {
         'where': where, 'limit': limit, 'offset': offset, 'order_by': 'dateparution desc',
         'select': 'idweb,objet,nomacheteur,dateparution,datelimitereponse,code_departement,type_marche,'
-                  'nature_libelle,procedure_libelle,famille_libelle,descripteur_libelle,url_avis',
+                  'nature_libelle,nature_categorise_libelle,procedure_libelle,famille_libelle,descripteur_libelle,url_avis',
     }
     url = API + '?' + urllib.parse.urlencode(params)
     req = urllib.request.Request(url, headers={'User-Agent': 'EGC-opportunites/1.0 (+https://expert-geomatique.fr)'})
@@ -114,10 +119,13 @@ def collecter(jours):
     aujourdhui = dt.date.today().isoformat()
     vus, sortie = set(), []
     # Une requête par mot-clé (plein texte sur l'objet), avis de marché encore ouverts
-    for mot, _, _ in MOTS:
+    for mot, poids, theme in MOTS:
+        if theme in ('Données', 'Foncier') or poids < 2:
+            continue
         expr = mot.replace('"', '')
-        where = (f'dateparution >= date\'{depuis}\' and datelimitereponse >= date\'{aujourdhui}\' '
-                 f'and nature_libelle = "Avis de marché" and search(objet, "{expr}")')
+        where = (f'dateparution >= date\'{depuis}\' '
+                 f'and (datelimitereponse >= date\'{aujourdhui}\' or datelimitereponse is null) '
+                 f'and nature_categorise_libelle = "Avis de marché" and "{expr}"')
         try:
             res = requete(where)
         except Exception as e:  # une erreur ne bloque pas les autres mots-clés
@@ -130,7 +138,7 @@ def collecter(jours):
 
 
 def evaluer(r):
-    objet = r.get('objet') or ''
+    objet = (r.get('objet') or '') + ' | ' + ' '.join(x for x in (r.get('descripteur_libelle') or []) if x)
     if any(contient(objet, x) for x in EXCLUS) and not contient(objet, 'système d\'information géographique'):
         return None
     score, themes = 0, []
@@ -182,6 +190,8 @@ def vers_opportunite(r, pert, themes, score):
     bloquants = []
     if 'TRAVAUX' in [t.upper() for t in (r.get('type_marche') or [])]:
         bloquants.append('Marché de travaux : vérifier la part études/SIG')
+    if not r.get('datelimitereponse'):
+        bloquants.append('Date limite à vérifier dans l’avis')
     if 'europ' in fam.lower():
         bloquants.append('Procédure européenne : capacités et références exigées à vérifier')
     return {
@@ -191,6 +201,7 @@ def vers_opportunite(r, pert, themes, score):
         'type': 'marche', 'entite': 'EGC', 'reference': f'BOAMP {r["idweb"]}', 'duree': '',
         'date_limite': heure_locale(r.get('datelimitereponse')), 'lien': r.get('url_avis') or f'https://www.boamp.fr/pages/avis/?q=idweb:{r["idweb"]}',
         'pertinence': pert,
+        **({} if r.get('datelimitereponse') else {'remarque_date': 'Date limite non renseignée dans le BOAMP : la vérifier dans l’avis'}),
         'resume': f'{r.get("nature_libelle") or "Avis de marché"}{" – " + proc if proc else ""}{" – " + types if types else ""}. '
                   f'Correspondance avec EGC : {", ".join(themes)} (score {score}).',
         'points_bloquants': ' ; '.join(bloquants),
