@@ -117,24 +117,34 @@ def requete(where, limit=100, offset=0):
 def collecter(jours):
     depuis = (dt.date.today() - dt.timedelta(days=jours)).isoformat()
     aujourdhui = dt.date.today().isoformat()
-    vus, sortie = set(), []
-    # Une requête par mot-clé (plein texte sur l'objet), avis de marché encore ouverts
-    for mot, poids, theme in MOTS:
-        if theme in ('Données', 'Foncier') or poids < 2:
-            continue
-        expr = mot.replace('"', '')
-        where = (f'dateparution >= date\'{depuis}\' '
-                 f'and (datelimitereponse >= date\'{aujourdhui}\' or datelimitereponse is null) '
-                 f'and nature_categorise_libelle = "Avis de marché" and "{expr}"')
-        try:
-            res = requete(where)
-        except Exception as e:  # une erreur ne bloque pas les autres mots-clés
-            print(f'  requête ignorée ({type(e).__name__})')
-            continue
-        for r in res:
-            if r.get('idweb') and r['idweb'] not in vus:
-                vus.add(r['idweb']); sortie.append(r)
-    return sortie
+    # Variantes du filtre, de la plus large à la plus sûre ; la première qui répond est retenue.
+    variantes = [
+        ('plein texte, avis sans date limite inclus',
+         lambda x: f'dateparution >= date\'{depuis}\' and (datelimitereponse >= date\'{aujourdhui}\' or datelimitereponse is null) '
+                   f'and nature_libelle = "Avis de marché" and (search(objet, "{x}") or search(descripteur_libelle, "{x}"))'),
+        ('objet, avis sans date limite inclus',
+         lambda x: f'dateparution >= date\'{depuis}\' and (datelimitereponse >= date\'{aujourdhui}\' or datelimitereponse is null) '
+                   f'and nature_libelle = "Avis de marché" and search(objet, "{x}")'),
+        ('objet, date limite future',
+         lambda x: f'dateparution >= date\'{depuis}\' and datelimitereponse >= date\'{aujourdhui}\' '
+                   f'and nature_libelle = "Avis de marché" and search(objet, "{x}")'),
+    ]
+    mots = [m.replace('"', '') for m, poids, theme in MOTS if theme not in ('Données', 'Foncier') and poids >= 2]
+    for nom, filtre in variantes:
+        vus, sortie, erreurs = set(), [], 0
+        for expr in mots:
+            try:
+                res = requete(filtre(expr))
+            except Exception:
+                erreurs += 1
+                continue
+            for r in res:
+                if r.get('idweb') and r['idweb'] not in vus:
+                    vus.add(r['idweb']); sortie.append(r)
+        print(f'  variante « {nom} » : {len(sortie)} avis, {erreurs} requête(s) en erreur')
+        if sortie:
+            return sortie
+    return []
 
 
 def evaluer(r):
